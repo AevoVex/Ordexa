@@ -1,0 +1,9 @@
+.git
+node_modules
+**/node_modules
+**/dist
+**/.turbo
+.ordexa-cache
+.env*
+**/.env*
+packages/database/src/generated

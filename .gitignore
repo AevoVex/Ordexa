@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.turbo/
+.ordexa-cache/
+.env
+.env.*
+!.env.example
+packages/database/src/generated/

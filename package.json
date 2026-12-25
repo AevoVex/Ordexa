@@ -1,0 +1,20 @@
+{
+  "name": "ordexa",
+  "private": true,
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "start": "pnpm --filter @ordexa/api start",
+    "db:generate": "pnpm --filter @ordexa/database db:generate",
+    "db:validate": "pnpm --filter @ordexa/database db:validate",
+    "db:deploy": "pnpm --filter @ordexa/database db:deploy",
+    "db:migrate": "pnpm --filter @ordexa/database db:migrate"
+  },
+  "devDependencies": {
+    "turbo": "^2.9.9"
+  }
+}

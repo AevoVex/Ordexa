@@ -1,0 +1,51 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ordexa}
+      POSTGRES_USER: ${POSTGRES_USER:-ordexa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ordexa}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  migrate:
+    image: ordexa-api:local
+    build: .
+    environment: &api-environment
+      DATABASE_URL: "${DATABASE_URL_DOCKER:-postgresql://${POSTGRES_USER:-ordexa}:${POSTGRES_PASSWORD:-ordexa}@db:5432/${POSTGRES_DB:-ordexa}}"
+    command: ["pnpm", "db:deploy"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    image: ordexa-api:local
+    pull_policy: never
+    environment:
+      <<: *api-environment
+      PORT: "3000"
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_FORUM_CHAT_ID: "${TELEGRAM_FORUM_CHAT_ID:-}"
+      TELEGRAM_INBOX_TOPIC_ID: "${TELEGRAM_INBOX_TOPIC_ID:-}"
+      TASKS_API_KEY: "${TASKS_API_KEY:-}"
+    stop_grace_period: 25s
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => { if (!r.ok) process.exitCode = 1 })"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  postgres-data:

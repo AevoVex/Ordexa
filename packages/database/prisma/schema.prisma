@@ -1,0 +1,56 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  BLOCKED
+  REVIEW
+  DONE
+  CANCELLED
+}
+
+model Task {
+  id          String           @id @default(uuid()) @db.Uuid
+  number      Int              @unique @default(autoincrement())
+  title       String
+  description String?
+  status      TaskStatus       @default(TODO)
+  sourceKey   String?          @unique
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @default(now()) @updatedAt
+  assignees   TaskAssignment[]
+  comments    TaskComment[]
+
+  @@index([status, number])
+}
+
+model TaskAssignment {
+  taskId      String  @db.Uuid
+  telegramId  String
+  displayName String?
+  task        Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, telegramId])
+}
+
+model TaskComment {
+  id          Int      @id @default(autoincrement())
+  taskId      String   @db.Uuid
+  telegramId  String
+  displayName String?
+  text        String
+  sourceKey   String?  @unique
+  createdAt   DateTime @default(now())
+  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, id])
+}
