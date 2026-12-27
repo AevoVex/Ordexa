@@ -4,8 +4,11 @@ const optional = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => value === "" ? undefined : value, schema.optional());
 
 const environmentSchema = z.object({
+  ORDEXA_LOG_DIR: z.string().optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  LLM_ROUTER_API_KEY: optional(z.string().trim().min(1)),
+  LLM_ROUTER_MODEL: z.string().trim().min(1).default("deepseek-v4-flash"),
   TASKS_API_KEY: optional(z.string().min(32).regex(/^\S+$/)),
   TELEGRAM_BOT_TOKEN: optional(z.string().regex(/^\d+:[\w-]+$/)),
   TELEGRAM_FORUM_CHAT_ID: optional(

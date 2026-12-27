@@ -3,7 +3,7 @@ FROM node:24-bookworm-slim
 ENV COREPACK_HOME=/opt/corepack
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates openssl \
+    && apt-get install -y --no-install-recommends ca-certificates openssl python3-reportlab fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
     && corepack enable
 

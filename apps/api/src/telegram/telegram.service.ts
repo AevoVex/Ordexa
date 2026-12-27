@@ -1,25 +1,30 @@
-import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from "@nestjs/common";
+import { Injectable, OnApplicationBootstrap, OnModuleDestroy } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { AbortController } from "abort-controller";
-import { Bot, GrammyError } from "grammy";
+import { Bot } from "grammy";
 import type { Environment } from "../environment";
 import { TasksService } from "../tasks/tasks.service";
 import { registerForumHandlers } from "./forum.handlers";
+import { ReportsService } from "../reporting/reports.service";
+import { LlmService } from "../llm/llm.service";
+import { publishDue, registerReportCommands } from "../reporting/telegram-reports";
 
-function errorSummary(error: unknown): string {
-  return error instanceof GrammyError ? `${error.method} returned Telegram error ${error.error_code}` : "request failed";
-}
+import { event, errorFields } from "../observability/events";
+import { traceUpdates, updateFields } from "./update-log";
 
 @Injectable()
 export class TelegramService implements OnApplicationBootstrap, OnModuleDestroy {
-  private readonly logger = new Logger(TelegramService.name);
   private readonly shutdown = new AbortController();
   private bot?: Bot;
   private polling?: Promise<void>;
+  private reportTimer?: NodeJS.Timeout;
+  private reportTick?: Promise<void>;
 
   constructor(
     private readonly config: ConfigService<Environment, true>,
     private readonly tasks: TasksService,
+    private readonly reports: ReportsService,
+    private readonly llm: LlmService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -28,38 +33,43 @@ export class TelegramService implements OnApplicationBootstrap, OnModuleDestroy 
     if (!token || chatId === undefined) return;
 
     const bot = new Bot(token, { client: { timeoutSeconds: 15 } });
-    registerForumHandlers(bot, this.tasks, chatId, this.config.get("TELEGRAM_INBOX_TOPIC_ID", { infer: true }));
+    const databasePort = Number(new URL(this.config.get("DATABASE_URL", { infer: true })).port || 5432);
+    bot.use(traceUpdates(chatId));
+    registerReportCommands(bot, this.reports, chatId);
+    registerForumHandlers(bot, this.tasks, chatId, this.config.get("TELEGRAM_INBOX_TOPIC_ID", { infer: true }), this.llm);
     bot.catch(({ ctx, error }) => {
-      this.logger.warn(`Telegram update ${ctx.update.update_id}: ${errorSummary(error)}`);
+      event("telegram.update.failed", { ...updateFields(ctx), ...errorFields(error, databasePort) }, "error");
     });
 
     this.bot = bot;
-    this.polling = this.startPolling(bot, chatId).catch((error: unknown) => {
-      if (!this.shutdown.signal.aborted) this.logger.error(`Telegram polling stopped: ${errorSummary(error)}`);
+    this.polling = this.startPolling(bot, chatId, databasePort).catch((error: unknown) => {
+      if (!this.shutdown.signal.aborted) event("telegram.polling.failed", errorFields(error), "error");
     });
   }
 
   async onModuleDestroy(): Promise<void> {
+    clearInterval(this.reportTimer);
     this.shutdown.abort();
     try {
       await this.bot?.stop();
     } catch (error) {
-      this.logger.warn(`Could not confirm the last Telegram update: ${errorSummary(error)}`);
+      event("telegram.stop.failed", errorFields(error), "warn");
     }
     await this.polling;
+    await this.reportTick;
   }
 
-  private async startPolling(bot: Bot, chatId: number): Promise<void> {
+  private async startPolling(bot: Bot, chatId: number, databasePort: number): Promise<void> {
     const signal = this.shutdown.signal;
     const chat = await bot.api.getChat(chatId, signal);
     if (chat.type !== "supergroup" || !chat.is_forum) {
-      this.logger.error("TELEGRAM_FORUM_CHAT_ID must identify a Telegram supergroup with topics enabled");
+      event("telegram.polling.disabled", { reason: "configured chat must be a supergroup with topics" }, "error");
       return;
     }
 
     const webhook = await bot.api.getWebhookInfo(signal);
     if (webhook.url) {
-      this.logger.error("Telegram bot already has an active webhook. Long polling was not started.");
+      event("telegram.polling.disabled", { reason: "active webhook" }, "error");
       return;
     }
 
@@ -69,7 +79,18 @@ export class TelegramService implements OnApplicationBootstrap, OnModuleDestroy 
     await bot.start({
       allowed_updates: ["message", "callback_query"],
       timeout: 10,
-      onStart: ({ username }) => this.logger.log(`@${username} started polling for forum ${chatId}`),
+      onStart: () => {
+        event("telegram.polling.started", { chatId });
+        const topic = this.config.get("TELEGRAM_INBOX_TOPIC_ID", { infer: true });
+        const warn = (error: unknown) => event("report.schedule.failed", errorFields(error, databasePort), "warn");
+        const tick = () => {
+          if (this.reportTick || signal.aborted) return;
+          this.reportTick = publishDue(bot, this.reports, chatId, topic, new Date(), warn)
+            .catch(warn).finally(() => { this.reportTick = undefined; });
+        };
+        this.reportTimer = setInterval(tick, 30000);
+        tick();
+      },
     });
   }
 }

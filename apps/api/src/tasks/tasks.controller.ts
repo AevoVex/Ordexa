@@ -13,7 +13,7 @@ import {
   taskPageSchema,
   taskSchema,
   taskStatusSchema,
-  telegramIdSchema,
+  assigneeKeySchema,
   updateTaskSchema,
 } from "@ordexa/contracts";
 import { z } from "zod";
@@ -62,9 +62,10 @@ export class TasksController {
   @Get()
   @ApiPageQuery()
   @ApiQuery({ name: "status", required: false, enum: taskStatusSchema.options })
+  @ApiQuery({ name: "listName", required: false, type: String })
   @ApiOkResponse({ schema: openApi(taskPageSchema) })
   list(@Query() query: unknown) {
-    const values = parse(z.strictObject({ ...pageQueryFields, status: taskStatusSchema.optional() }), query);
+    const values = parse(z.strictObject({ ...pageQueryFields, status: taskStatusSchema.optional(), listName: taskListQuerySchema.shape.listName }), query);
     return this.tasks.list(parse(taskListQuerySchema, values));
   }
 
@@ -85,14 +86,16 @@ export class TasksController {
   @ApiBody({ schema: openApi(assignmentBodySchema), required: false })
   @ApiOkResponse({ schema: openApi(taskSchema) })
   assign(@Param("number") number: string, @Param("telegramId") telegramId: string, @Body() body: unknown) {
-    const person = { ...parse(assignmentBodySchema, body ?? {}), telegramId: parse(telegramIdSchema, telegramId) };
+    const key = parse(assigneeKeySchema, telegramId);
+    const details = parse(assignmentBodySchema, body ?? {});
+    const person = key.startsWith("@") ? { username: key } : { ...details, telegramId: key };
     return this.tasks.assign(parse(routeNumberSchema, number), person);
   }
 
   @Delete(":number/assignees/:telegramId")
   @ApiOkResponse({ schema: openApi(taskSchema) })
   unassign(@Param("number") number: string, @Param("telegramId") telegramId: string) {
-    return this.tasks.unassign(parse(routeNumberSchema, number), parse(telegramIdSchema, telegramId));
+    return this.tasks.unassign(parse(routeNumberSchema, number), parse(assigneeKeySchema, telegramId));
   }
 
   @Post(":number/comments")

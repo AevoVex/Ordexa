@@ -31,10 +31,13 @@ services:
     environment:
       <<: *api-environment
       PORT: "3000"
+      ORDEXA_LOG_DIR: ""
       TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
       TELEGRAM_FORUM_CHAT_ID: "${TELEGRAM_FORUM_CHAT_ID:-}"
       TELEGRAM_INBOX_TOPIC_ID: "${TELEGRAM_INBOX_TOPIC_ID:-}"
       TASKS_API_KEY: "${TASKS_API_KEY:-}"
+      LLM_ROUTER_API_KEY: "${LLM_ROUTER_API_KEY:-}"
+      LLM_ROUTER_MODEL: "${LLM_ROUTER_MODEL:-deepseek-v4-flash}"
     stop_grace_period: 25s
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"

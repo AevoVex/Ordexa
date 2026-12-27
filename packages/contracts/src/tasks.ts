@@ -5,9 +5,13 @@ export const taskStatusSchema = z.enum([
 ]);
 export const taskNumberSchema = z.int32().positive();
 export const telegramIdSchema = z.string().regex(/^[1-9]\d{0,15}$/);
+export const usernameSchema = z.string().regex(/^@[a-zA-Z0-9_]{1,32}$/);
+export const assigneeKeySchema = z.union([telegramIdSchema, usernameSchema]);
+const photoFileIdSchema = z.string().min(1).max(1024);
 export const displayNameSchema = z.string().trim().min(1).max(256);
 const taskTitleSchema = z.string().trim().min(1).max(160);
 const taskDescriptionSchema = z.string().trim().min(1).max(8192);
+const listNameSchema = z.string().trim().min(1).max(100);
 
 export const taskPersonInputSchema = z.strictObject({
   telegramId: telegramIdSchema,
@@ -19,24 +23,28 @@ const taskPersonSchema = z.object({
 });
 
 export const createTaskSchema = z.strictObject({
+  listName: listNameSchema.optional(),
   title: taskTitleSchema,
   description: taskDescriptionSchema.optional(),
   status: taskStatusSchema.optional(),
 });
 
 export const updateTaskSchema = z.strictObject({
+  listName: listNameSchema.nullable().optional(),
   title: taskTitleSchema.optional(),
   description: taskDescriptionSchema.nullable().optional(),
   status: taskStatusSchema.optional(),
 }).refine((value) => Object.values(value).some((field) => field !== undefined), "Provide at least one field");
 
 export const taskSchema = z.object({
+  listName: listNameSchema.nullable(),
   id: z.uuid(),
   number: taskNumberSchema,
   title: taskTitleSchema,
   description: taskDescriptionSchema.nullable(),
   status: taskStatusSchema,
-  assignees: z.array(taskPersonSchema),
+  assignees: z.array(z.union([taskPersonSchema, z.object({ username: usernameSchema })])),
+  photoFileId: photoFileIdSchema.nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
@@ -46,6 +54,7 @@ export const taskPageQuerySchema = z.strictObject({
   limit: z.int32().min(1).max(100).default(20),
 });
 export const taskListQuerySchema = taskPageQuerySchema.extend({
+  listName: listNameSchema.optional(),
   status: taskStatusSchema.optional(),
 });
 export const taskPageSchema = z.object({
@@ -58,6 +67,7 @@ export const createTaskCommentSchema = z.strictObject({
   author: taskPersonInputSchema,
 });
 export const taskCommentSchema = z.object({
+  photoFileId: photoFileIdSchema.nullable(),
   id: taskNumberSchema,
   text: createTaskCommentSchema.shape.text,
   author: taskPersonSchema,

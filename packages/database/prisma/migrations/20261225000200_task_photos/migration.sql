@@ -1,0 +1,3 @@
+ALTER TABLE "Task" ADD COLUMN "photoFileId" TEXT;
+ALTER TABLE "Task" ADD COLUMN "listName" TEXT;
+ALTER TABLE "TaskComment" ADD COLUMN "photoFileId" TEXT;
