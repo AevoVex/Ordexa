@@ -12,7 +12,8 @@
     "db:generate": "pnpm --filter @ordexa/database db:generate",
     "db:validate": "pnpm --filter @ordexa/database db:validate",
     "db:deploy": "pnpm --filter @ordexa/database db:deploy",
-    "db:migrate": "pnpm --filter @ordexa/database db:migrate"
+    "db:migrate": "pnpm --filter @ordexa/database db:migrate",
+    "forum:import": "node apps/api/dist/cli/import-forum-history.js"
   },
   "devDependencies": {
     "turbo": "^2.9.9"

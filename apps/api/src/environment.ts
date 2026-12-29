@@ -9,6 +9,7 @@ const environmentSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   LLM_ROUTER_API_KEY: optional(z.string().trim().min(1)),
   LLM_ROUTER_MODEL: z.string().trim().min(1).default("deepseek-v4-flash"),
+  REPORT_AREA_NAME: optional(z.string().trim().min(1).max(100)),
   TASKS_API_KEY: optional(z.string().min(32).regex(/^\S+$/)),
   TELEGRAM_BOT_TOKEN: optional(z.string().regex(/^\d+:[\w-]+$/)),
   TELEGRAM_FORUM_CHAT_ID: optional(

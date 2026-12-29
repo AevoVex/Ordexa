@@ -15,7 +15,7 @@ import type { Message, User } from "grammy/types";
 import type { z } from "zod";
 import type { TasksService } from "../tasks/tasks.service";
 import { forumReply, forumTopicId } from "./forum-reply";
-import { parseTaskMessage, parseTaskReply, TaskCommandError } from "./task-parser";
+import { numberedLines, parseTaskMessage, parseTaskReply, taskMessagePositions, TaskCommandError } from "./task-parser";
 import { displayDate, handleDailyPlan, saveJournalMessage, shiftDay, showShiftReports } from "./daily-plan";
 import type { LlmService } from "../llm/llm.service";
 import { extractTasks } from "../llm/structure";
@@ -31,6 +31,7 @@ const STATUS_LABELS: Record<TaskStatus, string> = {
   DONE: "✅ Готово",
   CANCELLED: "❌ Отменена",
 };
+const NEW_TASK_COMMAND = /^\/newtask(?:@([\w]+))?(?:\s+|$)/i;
 
 function read<T>(schema: z.ZodType<T>, value: unknown, usage: string): T {
   const result = schema.safeParse(value);
@@ -292,7 +293,7 @@ export function registerTaskHandlers(forum: Composer<Context>, tasks: TasksServi
       await showTasks(ctx, message, tasks, "today", "");
       return;
     }
-    const command = /^\/newtask(?:@([\w]+))?(?:\s+|$)/i.exec(text);
+    const command = NEW_TASK_COMMAND.exec(text);
     if (message.photo && command && (!command[1] || command[1].toLowerCase() === ctx.me.username?.toLowerCase())) {
       await createMessageTasks(ctx, message, tasks, text.slice(command[0].length), "TODO", llm);
       return;
@@ -308,7 +309,24 @@ export function registerTaskHandlers(forum: Composer<Context>, tasks: TasksServi
         ? [readNumber(button.callback_data.split(":")[2], "Откройте свежую карточку задачи.")]
         : await tasks.findMessageTasks(messageSource(reply));
       if (numbers.length > 1) {
-        await forumReply(ctx, "В сообщении несколько задач. Ответьте на карточку нужной задачи.");
+        const entries = numberedLines(text);
+        if (!entries.length) {
+          await forumReply(ctx, "В сообщении несколько задач. Ответьте по номерам (например, «2. Готово») или на карточку нужной задачи.");
+          return;
+        }
+        if (!message.from || message.sender_chat) throw new TaskCommandError("Отправьте отчёт от своего имени.");
+        const originalText = (reply.text ?? reply.caption ?? "").trim().replace(NEW_TASK_COMMAND, "");
+        const positions = taskMessagePositions(originalText, numbers.length);
+        const byPosition = new Map(positions.map((position, index) => [position, numbers[index]]));
+        const updates = entries.map(entry => {
+          const number = byPosition.get(entry.position);
+          if (number === undefined) throw new TaskCommandError(`В сообщении нет пункта ${entry.position}. Проверьте номер и отправьте ответ ещё раз.`);
+          return { ...entry, number, changes: parseTaskReply(entry.text) };
+        });
+        const photo = message.photo?.at(-1)?.file_id;
+        await tasks.recordMessageReplies(updates, person(message.from), messageSource(message), photo);
+        event("task.replies.saved", { count: updates.length, photo: Boolean(photo) });
+        await forumReply(ctx, `Ответы сохранены. Пункты: ${entries.map(entry => entry.position).join(", ")}.`);
         return;
       }
       if (numbers.length) {

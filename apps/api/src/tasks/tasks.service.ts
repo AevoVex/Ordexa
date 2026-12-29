@@ -16,6 +16,7 @@ import { Prisma } from "@ordexa/database";
 import { PrismaService } from "../prisma/prisma.service";
 
 type ReplyChanges = { status?: TaskStatus; listName?: string; usernames: string[] };
+type NumberedReply = { position: number; text: string; changes: ReplyChanges };
 type PlanContext = { scope: string; date: string; messageId: number; postedDay: string };
 
 export function forumTasks(chatId: number): Prisma.TaskWhereInput {
@@ -80,9 +81,10 @@ export class TasksService {
   async findMessageTasks(source: string): Promise<number[]> {
     const tasks = await this.db.task.findMany({
       where: { OR: [{ sourceKey: source }, { sourceKey: { startsWith: `${source}:item:` } }] },
-      select: { number: true }, take: 2,
+      select: { number: true, sourceKey: true },
     });
-    return tasks.map(task => task.number);
+    const itemIndex = (key: string | null) => key === source ? 0 : Number(key?.slice(source.length + ":item:".length));
+    return tasks.sort((a, b) => itemIndex(a.sourceKey) - itemIndex(b.sourceKey)).map(task => task.number);
   }
 
   async previousIntake(source: string, scope: string, messageId: number) {
@@ -98,7 +100,15 @@ export class TasksService {
     return this.db.$transaction(tx => this.saveReply(tx, number, input, sourceKey, changes, photoFileId));
   }
 
-  async recordPlanReplies(scope: string, date: string, entries: { position: number; text: string; changes: ReplyChanges }[],
+  async recordMessageReplies(entries: (NumberedReply & { number: number })[], author: TaskPersonInput, source: string, photo?: string) {
+    return this.db.$transaction(async tx => {
+      for (const entry of [...entries].sort((a, b) => a.number - b.number)) {
+        await this.saveReply(tx, entry.number, { author, text: entry.text }, `${source}:reply:${entry.position}`, entry.changes, photo);
+      }
+    });
+  }
+
+  async recordPlanReplies(scope: string, date: string, entries: NumberedReply[],
     author: TaskPersonInput, source: string, photo?: string) {
     return this.db.$transaction(async tx => {
       const tasks = await tx.task.findMany({ where: { planScope: scope, planDate: date } });

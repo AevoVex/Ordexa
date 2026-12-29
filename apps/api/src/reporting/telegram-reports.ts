@@ -2,7 +2,7 @@ import type { Bot } from "grammy";
 import { displayDate, shiftDay } from "../telegram/daily-plan";
 import { forumReply, forumTopicId } from "../telegram/forum-reply";
 import { planDate, TaskCommandError } from "../telegram/task-parser";
-import { duePublications, holidays, type Period } from "./calendar";
+import { duePublications, holidays, offsetDay, type Period } from "./calendar";
 import type { ReportsService } from "./reports.service";
 import { withLogContext } from "../observability/events";
 
@@ -10,6 +10,22 @@ const commands: Record<string, Period> = { report: "day", report_day: "day", rep
 
 export function registerReportCommands(bot: Bot, reports: ReportsService, chatId: number) {
   const forum = bot.filter(ctx => ctx.chat?.id === chatId && ctx.chat.type === "supergroup" && ctx.chat.is_forum === true);
+  forum.command("report_period", async ctx => {
+    const args = ctx.match.trim().split(/\s+/u);
+    let from: string;
+    let to: string;
+    try {
+      if (args.length !== 2) throw new TaskCommandError("");
+      from = planDate(args[0]);
+      to = planDate(args[1]);
+      if (to < from || to > offsetDay(from, 30)) throw new TaskCommandError("");
+    } catch (error) {
+      if (!(error instanceof TaskCommandError)) throw error;
+      await forumReply(ctx, "Укажите две даты по порядку, до 31 дня включительно. Например: /report_period 15.12.2026 25.12.2026");
+      return;
+    }
+    await reports.publishProduction(ctx.api, chatId, forumTopicId(ctx.msg), from, to);
+  });
   for (const [command, period] of Object.entries(commands)) {
     forum.command(command, async ctx => {
       const current = shiftDay.format(ctx.msg.date * 1000);

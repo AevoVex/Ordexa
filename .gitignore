@@ -6,3 +6,5 @@ dist/
 .env.*
 !.env.example
 packages/database/src/generated/
+/docs/result.json
+/output/pdf/Ordexa-*.pdf

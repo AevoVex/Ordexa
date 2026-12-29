@@ -63,6 +63,21 @@ model ReportDelivery {
   sentAt DateTime?
 }
 
+model ForumReportMessage {
+  id            Int       @id @default(autoincrement())
+  chatId        String
+  topicId       Int
+  messageId     Int
+  sentAt        DateTime
+  data          Json
+  analysis      Json?
+  analyzeAfter  DateTime?
+
+  @@unique([chatId, messageId])
+  @@index([chatId, sentAt, id])
+  @@index([chatId, analyzeAfter, id])
+}
+
 model TaskAssignment {
   taskId      String  @db.Uuid
   assigneeKey String  @map("telegramId")

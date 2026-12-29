@@ -1,0 +1,48 @@
+name: Tests and Docker build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: ordexa-ci
+      POSTGRES_PORT: "55432"
+      PORT: "53000"
+      TEST_DATABASE_URL: postgresql://ordexa:ordexa@db:5432/ordexa
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build API, migration and test images
+        run: |
+          docker compose build api migrate
+          docker build --target test --tag ordexa-test:ci .
+
+      - name: Start PostgreSQL, apply migrations and check the API
+        run: |
+          docker compose up --no-build --wait --wait-timeout 90
+          curl --fail --show-error --silent "http://127.0.0.1:${PORT}/health"
+
+      - name: Run unit and PostgreSQL integration tests
+        run: docker run --rm --network "${COMPOSE_PROJECT_NAME}_default" --env TEST_DATABASE_URL ordexa-test:ci
+
+      - name: Show Compose logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop the CI stack
+        if: always()
+        run: docker compose down --volumes

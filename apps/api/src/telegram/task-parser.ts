@@ -53,12 +53,24 @@ export function numberedLines(text: string) {
   return entries;
 }
 
-export function parseTaskMessage(text: string, status: TaskStatus, hasPhoto: boolean) {
+function taskMessageLines(text: string) {
   const lines = text.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const first = lines[0] ?? "";
   const header = listHeader.exec(first)
     ?? (bullet.test(lines[1] ?? "") ? /^(.+):$/u.exec(first) : null);
   if (header) lines.shift();
+  return { lines, listName: header?.[1] };
+}
+
+export function taskMessagePositions(text: string, count: number): number[] {
+  const { lines } = taskMessageLines(text);
+  const entries = numberedLines(lines.join("\n"));
+  if (entries.length === count) return entries.map(entry => entry.position);
+  return Array.from({ length: count }, (_, index) => index + 1);
+}
+
+export function parseTaskMessage(text: string, status: TaskStatus, hasPhoto: boolean) {
+  const { lines, listName } = taskMessageLines(text);
   const groups: string[][] = [];
   for (const line of lines) {
     if (!groups.length || bullet.test(line)) groups.push([]);
@@ -70,7 +82,7 @@ export function parseTaskMessage(text: string, status: TaskStatus, hasPhoto: boo
     const content = extracted.body.split("\n").map(line => line.trim()).filter(Boolean);
     const body = content.join("\n");
     const title = Array.from(content[0] ?? (hasPhoto ? "Задача с фото" : "")).slice(0, 160).join("");
-    const parsed = createTaskSchema.safeParse({ title, description: body && body !== title ? body : undefined, listName: header?.[1], status });
+    const parsed = createTaskSchema.safeParse({ title, description: body && body !== title ? body : undefined, listName, status });
     if (!parsed.success) throw new TaskCommandError("Проверьте название задачи и списка. После каждого маркера нужен текст задачи.");
     return { input: parsed.data, usernames: extracted.usernames };
   });

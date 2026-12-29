@@ -16,7 +16,7 @@
       "dependsOn": ["^build"],
       "cache": false,
       "persistent": true,
-      "passThroughEnv": ["PORT", "DATABASE_URL", "TELEGRAM_*", "TASKS_API_KEY", "LLM_ROUTER_*", "ORDEXA_LOG_DIR"]
+      "passThroughEnv": ["PORT", "DATABASE_URL", "TELEGRAM_*", "TASKS_API_KEY", "LLM_ROUTER_*", "ORDEXA_LOG_DIR", "REPORT_AREA_NAME"]
     }
   }
 }

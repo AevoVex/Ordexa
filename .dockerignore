@@ -1,4 +1,7 @@
 .git
+.github
+docs
+output
 node_modules
 **/node_modules
 **/dist

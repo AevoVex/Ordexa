@@ -1,7 +1,7 @@
 import type { Context } from "grammy";
 import type { Message } from "grammy/types";
 
-const GENERAL_TOPIC_ID = 1;
+export const GENERAL_TOPIC_ID = 1;
 
 export function forumTopicId(message: Pick<Message, "date" | "is_topic_message" | "message_thread_id"> | undefined): number {
   return (message?.is_topic_message ? message.message_thread_id : undefined) ?? GENERAL_TOPIC_ID;

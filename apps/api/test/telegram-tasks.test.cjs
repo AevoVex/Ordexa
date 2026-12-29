@@ -6,6 +6,53 @@ const { PrismaClient, createPostgresAdapter } = require("@ordexa/database");
 const { TasksService } = require("../dist/tasks/tasks.service");
 const { registerForumHandlers } = require("../dist/telegram/forum.handlers");
 
+test("Telegram sends the same help for commands, direct greetings and joining the configured forum", async () => {
+  const chat = { id: -10012345, type: "supergroup", is_forum: true };
+  const botInfo = { id: 20, is_bot: true, username: "ordexa_bot", first_name: "Ordexa" };
+  const member = { id: 21, first_name: "Anna", is_bot: false };
+  const bot = new Bot("20:test", { botInfo });
+  const calls = [];
+  bot.api.config.use(async (_prev, method, payload) => {
+    calls.push({ method, payload });
+    return { ok: true, result: true };
+  });
+  registerForumHandlers(bot, {}, chat.id);
+
+  let id = 0;
+  const send = fields => bot.handleUpdate({ update_id: ++id, message: {
+    message_id: id, date: 1, chat, from: member, is_topic_message: true, message_thread_id: 12, ...fields,
+  } });
+  const command = text => ({ text, entities: [{ type: "bot_command", offset: 0, length: text.length }] });
+  await send(command("/help@ordexa_bot"));
+  const help = calls.at(-1).payload.text;
+  for (const name of ["newtask", "task", "today", "tasks", "backlog", "edit", "assign", "unassign", "comment",
+    "comments", "report", "report_day", "reports", "report_week", "report_month", "report_all", "clear_backlog"]) {
+    assert.ok(help.includes(`/${name}`), `Missing /${name}`);
+  }
+  assert.match(help, /1\. Готово\n2\. В работе/);
+  assert.equal(calls[0].payload.parse_mode, "HTML");
+  assert.equal(calls[0].payload.message_thread_id, 12);
+  assert.equal(calls[0].payload.reply_markup.inline_keyboard[0][0].callback_data, "ordexa:forum-info");
+
+  await send(command("/ordexa"));
+  await send({ text: "Привет, @ordexa_bot!" });
+  await send({ new_chat_members: [member, botInfo], is_topic_message: undefined });
+  const privateChat = { id: member.id, type: "private" };
+  await send({ ...command("/start"), chat: privateChat, is_topic_message: undefined });
+  await send({ text: "Добрый день!", chat: privateChat, is_topic_message: undefined });
+  assert.equal(calls.length, 6);
+  assert.ok(calls.every(({ method, payload }) => method === "sendMessage" && payload.text === help));
+  assert.equal(calls[3].payload.message_thread_id, undefined);
+  assert.equal(calls[4].payload.reply_markup, undefined);
+
+  await send({ text: "Привет!" });
+  await send({ text: "Привет, @another_bot!" });
+  await send({ new_chat_members: [member] });
+  await send({ ...command("/help"), chat: { ...chat, id: -10098765 } });
+  await send({ new_chat_members: [botInfo], chat: { ...chat, id: -10098765 } });
+  assert.equal(calls.length, 6);
+});
+
 // Run after building and applying migrations to a disposable PostgreSQL database.
 test("Telegram list, inline card replies and photo reports", { skip: !process.env.TEST_DATABASE_URL }, async t => {
   const db = new PrismaClient({ adapter: createPostgresAdapter(process.env.TEST_DATABASE_URL) });
@@ -158,4 +205,31 @@ test("Telegram list, inline card replies and photo reports", { skip: !process.en
   llm.classify = async () => ({ kind: "journal", tasks: [] });
   await send(dayMessage(52, 25, { text: "Разобрали 80 штук." }));
   assert.equal((await tasks.shiftReports(scope, "2026-12-25")).at(-1).text, "Разобрали 80 штук.");
+
+  const taskList = command(60, "/newtask Список: Проверки\n1. Принять\n2. Сверить\n3. Проверить\n4. Собрать");
+  await send(taskList);
+  const listNumbers = await tasks.findMessageTasks(`telegram:${chat.id}:60`);
+  const listStatuses = () => Promise.all(listNumbers.map(async number => (await tasks.get(number)).status));
+  assert.equal(listNumbers.length, 4);
+  await send(dayMessage(61, 25, { text: "1. Готово\n9. Готово", reply_to_message: taskList }));
+  assert.match(calls.at(-1).payload.text, /нет пункта 9/);
+  assert.deepEqual(await listStatuses(), ["TODO", "TODO", "TODO", "TODO"]);
+
+  const listReply = dayMessage(62, 25, { text: "1. Готово\n2. В работе\n3. Готово\n4. В работе.", reply_to_message: taskList });
+  llm.replyStatus = async () => { throw new Error("Numbered updates must not call the LLM"); };
+  await send(listReply);
+  assert.match(calls.at(-1).payload.text, /1, 2, 3, 4/);
+  assert.deepEqual(await listStatuses(), ["DONE", "IN_PROGRESS", "DONE", "IN_PROGRESS"]);
+  await tasks.update(listNumbers[0], { status: "REVIEW" });
+  await send(listReply);
+  assert.deepEqual(await listStatuses(), ["REVIEW", "IN_PROGRESS", "DONE", "IN_PROGRESS"]);
+  assert.equal((await tasks.listComments(listNumbers[0], { limit: 5 })).items.length, 1);
+
+  const sparse = command(63, "/newtask Список: Оснастка\n2. Подготовить\n12. Проверить");
+  await send(sparse);
+  const [first, second] = await tasks.findMessageTasks(`telegram:${chat.id}:63`);
+  await send(dayMessage(64, 25, { photo: photo("list-update"), caption: "12. Готово", reply_to_message: sparse }));
+  assert.equal((await tasks.get(first)).status, "TODO");
+  assert.equal((await tasks.get(second)).status, "DONE");
+  assert.equal((await tasks.listComments(second, { limit: 5 })).items[0].photoFileId, "list-update");
 });
